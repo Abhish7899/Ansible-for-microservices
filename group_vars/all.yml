@@ -38,6 +38,12 @@ ingress_nginx_version: "v1.11.3"
 # Metrics Server Configuration
 metrics_server_version: "v0.7.2"
 
+# Phase 1 Core Monitoring Exporters Configuration
+node_exporter_version: "v1.13.1"
+kube_state_metrics_version: "v2.15.0"
+kube_state_metrics_nodeport: 30091
+ingress_metrics_nodeport: 30254
+
 # Flannel CNI Configuration
 flannel_cni_version: "v0.25.7"
 flannel_manifest_url: "https://raw.githubusercontent.com/flannel-io/flannel/v0.25.7/Documentation/kube-flannel.yml"

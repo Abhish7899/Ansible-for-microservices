@@ -5,8 +5,12 @@
 # Purpose: Cluster production readiness:
 #          1. Flannel CNI (10.244.0.0/16) and Node Ready gate
 #          2. NGINX Ingress Controller DaemonSet with NodePort 30080
-#          3. Metrics Server with --kubelet-insecure-tls
-#          4. 'prod' namespace creation & ECR 12-hour auto-refresh CronJob + Init Job
+#          3. Clean Up Legacy Conflicting /healthz Ingress Resources
+#          4. Metrics Server with --kubelet-insecure-tls
+#          5. Dedicated Ingress NGINX Metrics Service (NodePort 30254)
+#          6. Phase 1 Core Monitoring Exporters (node-exporter, kube-state-metrics)
+#          7. 'prod' namespace creation & ECR 12-hour auto-refresh CronJob + Init Job
+#          8. Final Stage 2 Cluster Health and Readiness Verification
 # =============================================================================
 
 - name: Ensure addons manifest staging directory exists on master
@@ -22,7 +26,7 @@
 # -----------------------------------------------------------------------------
 - name: Apply Flannel CNI manifest
   ansible.builtin.command: >
-    kubectl --kubeconfig=/etc/kubernetes/admin.conf apply -f {{ flannel_manifest_url }}
+    kubectl --kubeconfig=/etc/kubernetes/admin.conf apply --timeout=180s -f {{ flannel_manifest_url }}
   register: flannel_apply
   changed_when: "'created' in flannel_apply.stdout or 'configured' in flannel_apply.stdout"
 
@@ -48,7 +52,7 @@
 
 - name: Apply Ingress NGINX DaemonSet manifest
   ansible.builtin.command: >
-    kubectl --kubeconfig=/etc/kubernetes/admin.conf apply -f /etc/kubernetes/addons/ingress-nginx.yml
+    kubectl --kubeconfig=/etc/kubernetes/admin.conf apply --timeout=180s -f /etc/kubernetes/addons/ingress-nginx.yml
   register: ingress_apply
   changed_when: "'created' in ingress_apply.stdout or 'configured' in ingress_apply.stdout"
 
@@ -86,7 +90,7 @@
 
 - name: Apply Metrics Server manifest
   ansible.builtin.command: >
-    kubectl --kubeconfig=/etc/kubernetes/admin.conf apply -f /etc/kubernetes/addons/metrics-server.yml
+    kubectl --kubeconfig=/etc/kubernetes/admin.conf apply --timeout=180s -f /etc/kubernetes/addons/metrics-server.yml
   register: metrics_apply
   changed_when: "'created' in metrics_apply.stdout or 'configured' in metrics_apply.stdout"
 
@@ -97,7 +101,81 @@
   changed_when: false
 
 # -----------------------------------------------------------------------------
-# 5. App Namespace & ECR 12-Hour Token Auto-Refresh CronJob
+# 5. Dedicated Ingress NGINX Metrics Service (NodePort 30254)
+# -----------------------------------------------------------------------------
+- name: Render Ingress NGINX metrics service manifest
+  ansible.builtin.template:
+    src: ingress-nginx-metrics-svc.yml.j2
+    dest: /etc/kubernetes/addons/ingress-nginx-metrics-svc.yml
+    owner: root
+    group: root
+    mode: '0644'
+
+- name: Apply Ingress NGINX metrics service manifest
+  ansible.builtin.command: >
+    kubectl --kubeconfig=/etc/kubernetes/admin.conf apply --timeout=180s -f /etc/kubernetes/addons/ingress-nginx-metrics-svc.yml
+  register: ingress_metrics_apply
+  changed_when: "'created' in ingress_metrics_apply.stdout or 'configured' in ingress_metrics_apply.stdout"
+
+# -----------------------------------------------------------------------------
+# 6. Core Monitoring Exporters: Namespace, Node Exporter & Kube State Metrics
+# -----------------------------------------------------------------------------
+- name: Ensure monitoring namespace exists
+  ansible.builtin.command: >
+    kubectl --kubeconfig=/etc/kubernetes/admin.conf create namespace monitoring --dry-run=client -o yaml
+  register: monitoring_ns_manifest
+  changed_when: false
+
+- name: Apply monitoring namespace
+  ansible.builtin.command: >
+    kubectl --kubeconfig=/etc/kubernetes/admin.conf apply --timeout=180s -f -
+  args:
+    stdin: "{{ monitoring_ns_manifest.stdout }}"
+  register: monitoring_ns_apply
+  changed_when: "'created' in monitoring_ns_apply.stdout"
+
+- name: Render node-exporter DaemonSet manifest
+  ansible.builtin.template:
+    src: node-exporter.yml.j2
+    dest: /etc/kubernetes/addons/node-exporter.yml
+    owner: root
+    group: root
+    mode: '0644'
+
+- name: Apply node-exporter DaemonSet manifest
+  ansible.builtin.command: >
+    kubectl --kubeconfig=/etc/kubernetes/admin.conf apply --timeout=180s -f /etc/kubernetes/addons/node-exporter.yml
+  register: node_exporter_apply
+  changed_when: "'created' in node_exporter_apply.stdout or 'configured' in node_exporter_apply.stdout"
+
+- name: Wait for node-exporter DaemonSet rollout
+  ansible.builtin.command: >
+    kubectl --kubeconfig=/etc/kubernetes/admin.conf rollout status daemonset/node-exporter -n monitoring --timeout=180s
+  register: node_exporter_rollout
+  changed_when: false
+
+- name: Render kube-state-metrics manifest
+  ansible.builtin.template:
+    src: kube-state-metrics.yml.j2
+    dest: /etc/kubernetes/addons/kube-state-metrics.yml
+    owner: root
+    group: root
+    mode: '0644'
+
+- name: Apply kube-state-metrics manifest
+  ansible.builtin.command: >
+    kubectl --kubeconfig=/etc/kubernetes/admin.conf apply --timeout=180s -f /etc/kubernetes/addons/kube-state-metrics.yml
+  register: ksm_apply
+  changed_when: "'created' in ksm_apply.stdout or 'configured' in ksm_apply.stdout"
+
+- name: Wait for kube-state-metrics deployment rollout
+  ansible.builtin.command: >
+    kubectl --kubeconfig=/etc/kubernetes/admin.conf rollout status deployment/kube-state-metrics -n monitoring --timeout=180s
+  register: ksm_rollout
+  changed_when: false
+
+# -----------------------------------------------------------------------------
+# 7. App Namespace & ECR 12-Hour Token Auto-Refresh CronJob
 # -----------------------------------------------------------------------------
 - name: Ensure application namespace exists
   ansible.builtin.command: >
@@ -107,7 +185,7 @@
 
 - name: Apply application namespace
   ansible.builtin.command: >
-    kubectl --kubeconfig=/etc/kubernetes/admin.conf apply -f -
+    kubectl --kubeconfig=/etc/kubernetes/admin.conf apply --timeout=180s -f -
   args:
     stdin: "{{ ns_manifest.stdout }}"
   register: ns_apply
@@ -123,7 +201,7 @@
 
 - name: Apply ECR token auto-refresh CronJob manifest
   ansible.builtin.command: >
-    kubectl --kubeconfig=/etc/kubernetes/admin.conf apply -f /etc/kubernetes/addons/ecr-refresh-cronjob.yml
+    kubectl --kubeconfig=/etc/kubernetes/admin.conf apply --timeout=180s -f /etc/kubernetes/addons/ecr-refresh-cronjob.yml
   register: ecr_cron_apply
   changed_when: "'created' in ecr_cron_apply.stdout or 'configured' in ecr_cron_apply.stdout"
 
@@ -157,7 +235,7 @@
   changed_when: false
 
 # -----------------------------------------------------------------------------
-# 6. Final Stage 2 Cluster Health and Readiness Verification
+# 8. Final Stage 2 Cluster Health and Readiness Verification
 # -----------------------------------------------------------------------------
 - name: Output Kubernetes cluster node status
   ansible.builtin.command: >
@@ -169,7 +247,7 @@
   ansible.builtin.debug:
     var: cluster_nodes_status.stdout_lines
 
-- name: Output Ingress and Addons Pod status
+- name: Output Ingress, Addons, and Monitoring Pod status
   ansible.builtin.command: >
     kubectl --kubeconfig=/etc/kubernetes/admin.conf get pods -A -o wide
   register: all_pods_status

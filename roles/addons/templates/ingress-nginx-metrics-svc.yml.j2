@@ -1,0 +1,32 @@
+---
+# =============================================================================
+# Ingress NGINX Controller Metrics Service (Phase 1 Monitoring)
+# =============================================================================
+# Exposes controller metrics endpoint (:10254/metrics) via NodePort 30254 for
+# off-cluster Prometheus scraping.
+# Contract Safeguard:
+# - Separate from ingress-nginx-controller Service (NodePort 30080 HTTP).
+# - Strictly internal; NOT attached to the AWS Application Load Balancer (ALB).
+# =============================================================================
+
+apiVersion: v1
+kind: Service
+metadata:
+  name: ingress-nginx-controller-metrics
+  namespace: ingress-nginx
+  labels:
+    app.kubernetes.io/name: ingress-nginx
+    app.kubernetes.io/instance: ingress-nginx
+    app.kubernetes.io/component: controller
+spec:
+  type: NodePort
+  ports:
+    - name: metrics
+      port: 10254
+      targetPort: 10254
+      nodePort: {{ ingress_metrics_nodeport | default(30254) }}
+      protocol: TCP
+  selector:
+    app.kubernetes.io/name: ingress-nginx
+    app.kubernetes.io/instance: ingress-nginx
+    app.kubernetes.io/component: controller
