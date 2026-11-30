@@ -95,6 +95,24 @@
     DEBIAN_FRONTEND: noninteractive
   changed_when: false
 
+- name: Configure resilient APT timeouts and IPv4 preference
+  ansible.builtin.copy:
+    dest: /etc/apt/apt.conf.d/99-resilient-apt
+    content: |
+      Acquire::ForceIPv4 "true";
+      Acquire::http::Timeout "15";
+      Acquire::https::Timeout "15";
+      Acquire::Retries "2";
+    owner: root
+    group: root
+    mode: '0644'
+
+- name: Route noble-security through the in-region AWS EC2 Ubuntu mirror
+  ansible.builtin.replace:
+    path: /etc/apt/sources.list.d/ubuntu.sources
+    regexp: 'http://security\.ubuntu\.com/ubuntu'
+    replace: 'http://{{ aws_region }}.ec2.archive.ubuntu.com/ubuntu'
+
 - name: Install prerequisite packages for repository and container runtime
   ansible.builtin.apt:
     name:
