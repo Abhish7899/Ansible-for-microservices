@@ -84,6 +84,17 @@
 # -----------------------------------------------------------------------------
 # 4. Package Prerequisites & containerd Runtime Installation
 # -----------------------------------------------------------------------------
+- name: Wait for cloud-init to finish on fresh EC2 boot
+  ansible.builtin.command: cloud-init status --wait
+  changed_when: false
+  failed_when: false
+
+- name: Repair interrupted dpkg state if previous apt run was killed
+  ansible.builtin.command: dpkg --configure -a
+  environment:
+    DEBIAN_FRONTEND: noninteractive
+  changed_when: false
+
 - name: Install prerequisite packages for repository and container runtime
   ansible.builtin.apt:
     name:
@@ -98,13 +109,21 @@
     state: present
     update_cache: true
     cache_valid_time: "{{ apt_cache_valid_time }}"
-    lock_timeout: "{{ apt_lock_timeout }}"
+    lock_timeout: 120
+  register: apt_prereq_install
+  retries: 3
+  delay: 15
+  until: apt_prereq_install is succeeded
 
 - name: Install containerd package
   ansible.builtin.apt:
     name: containerd
     state: present
-    lock_timeout: "{{ apt_lock_timeout }}"
+    lock_timeout: 120
+  register: apt_containerd_install
+  retries: 3
+  delay: 15
+  until: apt_containerd_install is succeeded
 
 - name: Ensure /etc/containerd directory exists
   ansible.builtin.file:
@@ -182,7 +201,11 @@
     name: "{{ k8s_packages }}"
     state: present
     update_cache: true
-    lock_timeout: "{{ apt_lock_timeout }}"
+    lock_timeout: 120
+  register: apt_k8s_install
+  retries: 3
+  delay: 15
+  until: apt_k8s_install is succeeded
 
 - name: Pin Kubernetes packages with apt-mark hold
   ansible.builtin.dpkg_selections:
