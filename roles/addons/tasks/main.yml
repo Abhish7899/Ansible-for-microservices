@@ -256,3 +256,26 @@
 - name: Display All Pods
   ansible.builtin.debug:
     var: all_pods_status.stdout_lines
+
+# -----------------------------------------------------------------------------
+# 9. Promtail DaemonSet (Cluster-Wide CRI Logs -> Central Loki over VPC Peering)
+# -----------------------------------------------------------------------------
+- name: Render Promtail DaemonSet manifest
+  ansible.builtin.template:
+    src: promtail-daemonset.yml.j2
+    dest: /tmp/promtail-daemonset.yml
+    owner: root
+    group: root
+    mode: '0644'
+
+- name: Apply Promtail DaemonSet manifest
+  ansible.builtin.command: >
+    kubectl --kubeconfig=/etc/kubernetes/admin.conf apply --timeout=180s -f /tmp/promtail-daemonset.yml
+  register: promtail_apply
+  changed_when: "'created' in promtail_apply.stdout or 'configured' in promtail_apply.stdout"
+
+- name: Wait for Promtail DaemonSet rollout
+  ansible.builtin.command: >
+    kubectl --kubeconfig=/etc/kubernetes/admin.conf rollout status daemonset/promtail -n {{ monitoring_namespace }} --timeout=120s
+  register: promtail_rollout
+  changed_when: false

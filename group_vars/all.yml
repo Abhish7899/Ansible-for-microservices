@@ -43,6 +43,8 @@ node_exporter_version: "v1.13.1"
 kube_state_metrics_version: "v2.15.0"
 kube_state_metrics_nodeport: 30091
 ingress_metrics_nodeport: 30254
+monitoring_namespace: "monitoring"
+loki_push_url: "http://172.31.3.126:3100/loki/api/v1/push"
 
 # Flannel CNI Configuration
 flannel_cni_version: "v0.25.7"
