@@ -276,6 +276,6 @@
 
 - name: Wait for Promtail DaemonSet rollout
   ansible.builtin.command: >
-    kubectl --kubeconfig=/etc/kubernetes/admin.conf rollout status daemonset/promtail -n {{ monitoring_namespace }} --timeout=120s
+    kubectl --kubeconfig=/etc/kubernetes/admin.conf rollout status daemonset/promtail -n {{ monitoring_namespace }} --timeout=180s
   register: promtail_rollout
   changed_when: false
